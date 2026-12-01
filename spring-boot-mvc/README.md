@@ -358,9 +358,13 @@ environment variables, such as `EXAMPLE_REALM_URL`.
 
 ## Not shown
 
-- `resource.properties`: the starter infers the type and id of a resource, not its attributes, so
-  the rule for updating the release notes (`status` must be `draft`) always denies here, with
-  either PDP. Cerbos would need such attributes for policies on what a document is; see
-  [authzen-enforcer#124](https://github.com/authzenenforcer/authzen-enforcer/issues/124).
+- `resource.properties` of a document, such as its `status`: this example sends none, so the rule
+  for updating the release notes (`status` must be `draft`) always denies here, with either PDP.
+  Since authzen-enforcer 0.6.0, an application defines them with
+  `@CheckPermission(resourceProperties = "name=expression")` or loads them from its own store with a
+  `ResourcePropertyLoader` bean; see
+  [Properties the request does not hold](https://github.com/authzenenforcer/authzen-enforcer/blob/v0.6.0/docs/spring-boot.md#properties-the-request-does-not-hold).
+  Policies on such attributes are planned for an example built for Cerbos
+  ([#34](https://github.com/authzenenforcer/authzen-enforcer-examples/issues/34)).
 - The client subject (`{"type": "client", "id": "document-portal"}`): the subject is always the
   caller of the request.
