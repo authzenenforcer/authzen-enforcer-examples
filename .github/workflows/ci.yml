@@ -74,6 +74,11 @@ jobs:
         run: spring-boot-mvc/run.sh check
       - name: Run the decision check of spring-boot-webflux
         run: spring-boot-webflux/run.sh check
+      # The PEP's tokens bound to a key with the profile dpop; Keycloak needs no setting for it
+      - name: Run the decision check of spring-boot-mvc with DPoP
+        run: DPOP=1 spring-boot-mvc/run.sh check
+      - name: Run the decision check of spring-boot-webflux with DPoP
+        run: DPOP=1 spring-boot-webflux/run.sh check
       # The same applications with Cerbos as the PDP; run.sh starts it next to Keycloak
       - name: Run the decision check of spring-boot-mvc with Cerbos
         run: PDP=cerbos spring-boot-mvc/run.sh check

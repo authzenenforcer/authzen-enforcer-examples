@@ -23,8 +23,8 @@ another Spring profile, while Keycloak still issues the tokens; see
 | Example | Shows | Status |
 |---|---|---|
 | [`plain-java`](plain-java) | Metadata discovery, single and batch evaluations, a credential provider, fail-closed decisions, the circuit breaker, metrics with Micrometer, traces with OpenTelemetry | Available |
-| [`spring-boot-mvc`](spring-boot-mvc) | `@CheckPermission` in Spring MVC with Spring Security: inferred actions and resources, explicit values, context from claims, a batch with `deny_on_first_deny`, metrics and health with Actuator, traces with OpenTelemetry | Available |
-| [`spring-boot-webflux`](spring-boot-webflux) | The same application on Spring WebFlux: reactive enforcement, the reactive OAuth 2.0 client, batches with `ReactiveAuthZenClient`, traces in the request's trace | Available |
+| [`spring-boot-mvc`](spring-boot-mvc) | `@CheckPermission` in Spring MVC with Spring Security: inferred actions and resources, explicit values, context from claims, a batch with `deny_on_first_deny`, DPoP-bound PEP tokens, metrics and health with Actuator, traces with OpenTelemetry | Available |
+| [`spring-boot-webflux`](spring-boot-webflux) | The same application on Spring WebFlux: reactive enforcement, the reactive OAuth 2.0 client with DPoP-bound tokens, batches with `ReactiveAuthZenClient`, traces in the request's trace | Available |
 
 Every example records its calls to the PDP as OpenTelemetry spans in the trace of the application,
 and sends that trace to the PDP in the `traceparent` header. A Quarkus example will follow when that
@@ -90,6 +90,7 @@ scripts start the PDP as well and keep the secrets in `.env`, see
 spring-boot-mvc/run.sh               # on port 8081
 spring-boot-webflux/run.sh           # on port 8082
 PDP=cerbos spring-boot-mvc/run.sh    # with Cerbos as the PDP
+DPOP=1 spring-boot-mvc/run.sh        # with DPoP-bound tokens for the PEP
 ```
 
 Each example compares the decisions it gets with the ones the realm should make and exits with
@@ -171,6 +172,15 @@ them. The behaviour below was checked with Keycloak 26.8.2 and affects how the e
 - **`subject.properties` override the user's attributes** in Keycloak
   ([keycloak/keycloak#53328](https://github.com/keycloak/keycloak/issues/53328)). The realm does not
   base any decision on subject attributes.
+- **DPoP-bound tokens need no client setting.** When the token request of the PEP carries a DPoP
+  proof, Keycloak binds the token to its key. The AuthZEN endpoints then refuse the token without a
+  proof, as a bearer token, with a proof of another key and with a proof for another endpoint.
+  Keycloak does not ask for a DPoP nonce there. The Spring examples show it with `DPOP=1`.
+- **Keycloak itself refuses a replayed proof.** It remembers the `jti` of every proof, with its
+  `htu`, for the proof's lifetime plus the allowed clock skew, by default 10 and 15 seconds, and
+  refuses a proof it has seen. This covers the AuthZEN endpoints because they run in Keycloak. A
+  PDP outside Keycloak that accepts DPoP proofs has to remember their `jti` values itself;
+  Keycloak's check covers only the requests that Keycloak receives.
 
 ## Cerbos as an AuthZEN PDP
 

@@ -1,5 +1,8 @@
 package io.github.authzenenforcer.examples.springbootmvc;
 
+import io.github.authzenenforcer.core.auth.DpopProofParameters;
+import io.github.authzenenforcer.core.auth.DpopSigner;
+import io.github.authzenenforcer.core.auth.SignerDpopProofProvider;
 import io.github.authzenenforcer.micrometer.AuthZenClientMetrics;
 import io.github.authzenenforcer.micrometer.EnforcerMetrics;
 import io.github.authzenenforcer.micrometer.MicrometerPepListener;
@@ -11,6 +14,7 @@ import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -25,9 +29,17 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
 import java.security.SecureRandom;
+import java.security.spec.ECGenParameterSpec;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -48,6 +60,9 @@ import java.util.stream.Collectors;
  *
  * <p>The users sign in with the password grant of the public client {@code documents-cli}, which
  * the realm has for this check only. A real client would use the authorization code flow.
+ *
+ * <p>With the profile {@code dpop}, it also shows that the PDP refuses the PEP's DPoP-bound token
+ * without a proof of its key.
  */
 @Component
 @ConditionalOnProperty(name = "example.check", havingValue = "true")
@@ -67,13 +82,17 @@ class DecisionCheck implements ApplicationRunner {
     private final SdkTracerProvider tracerProvider;
     private final RecordedSpans spans;
     private final RestClient tokens;
+    private final URI tokenUrl;
+    private final String realmUrl;
+    private final DpopSigner dpopSigner;
     private final String userClientId;
     private final String clientId;
     private final boolean newDocumentsDecided;
     private final Map<String, String> userTokens = new HashMap<>();
 
     DecisionCheck(ConfigurableApplicationContext context, Environment environment, MeterRegistry registry,
-            SdkTracerProvider tracerProvider, RecordedSpans spans,
+            SdkTracerProvider tracerProvider, RecordedSpans spans, ObjectProvider<DpopSigner> dpopSigners,
+            @Value("${example.realm-url}") String realmUrl,
             @Value("${example.token-url}") String tokenUrl, @Value("${example.user-client-id}") String userClientId,
             @Value("${example.pep-client-id}") String clientId,
             @Value("${example.pdp-decides-new-documents}") boolean newDocumentsDecided) {
@@ -83,6 +102,10 @@ class DecisionCheck implements ApplicationRunner {
         this.tracerProvider = tracerProvider;
         this.spans = spans;
         this.tokens = RestClient.create(tokenUrl);
+        this.tokenUrl = URI.create(tokenUrl);
+        this.realmUrl = realmUrl;
+        // Defined with the profile dpop only
+        this.dpopSigner = dpopSigners.getIfAvailable();
         this.userClientId = userClientId;
         this.clientId = clientId;
         this.newDocumentsDecided = newDocumentsDecided;
@@ -154,6 +177,11 @@ class DecisionCheck implements ApplicationRunner {
                 newDocumentsDecided ? 404 : 403, "alice", List.of("release-notes", "document-99"), password);
         unexpected += expectBulkDelete(api, "alice deletes the release notes and the salary report", 204, "alice",
                 List.of("release-notes", "salary-report"), password);
+        if (dpopSigner != null) {
+            System.out.println();
+            System.out.println("DPoP");
+            unexpected += expectDpop();
+        }
         System.out.println();
         System.out.println("Actuator");
         // Known once the management server has started; a port of its own, on 127.0.0.1
@@ -398,11 +426,95 @@ class DecisionCheck implements ApplicationRunner {
      * PDP. A token of the realm, but not one for this API.
      */
     private String pepToken() {
+        return accessToken(clientCredentials(), clientId);
+    }
+
+    private MultiValueMap<String, String> clientCredentials() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "client_credentials");
         form.add("client_id", clientId);
         form.add("client_secret", System.getenv("DOCUMENT_PORTAL_CLIENT_SECRET"));
-        return accessToken(form, clientId);
+        return form;
+    }
+
+    /**
+     * Shows what the binding protects against. The requests above already reached the PDP with
+     * proofs: once a {@code DpopSigner} bean is defined, the starter refuses a token that is not
+     * DPoP-bound. Here the check obtains a token bound to the same key, as the starter does, and asks
+     * the PDP with it directly: with a proof, with the same proof again, as a replay of a recorded
+     * request would, with a proof of another key, as an attacker who stole the token could make, with
+     * a proof for another endpoint, without a proof, and as a bearer token.
+     */
+    private int expectDpop() {
+        SignerDpopProofProvider proofs = SignerDpopProofProvider.of(dpopSigner);
+        // The proof of the token request has no ath: there is no token yet
+        String tokenRequestProof = proofs.proof(DpopProofParameters.builder().htm("POST").htu(tokenUrl).build());
+        Map<?, ?> response = tokens.post()
+                .header("DPoP", tokenRequestProof)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(clientCredentials())
+                .retrieve()
+                .body(Map.class);
+        if (response == null || !(response.get("access_token") instanceof String token)) {
+            throw new IllegalStateException("The token endpoint answered without a token for " + clientId);
+        }
+        Object type = response.get("token_type");
+        String typeMark = "DPoP".equals(type) ? "" : "   <-- expected DPoP";
+        System.out.printf("  %s the type of the PEP's token, requested with a proof%s%n", type, typeMark);
+        int unexpected = typeMark.isEmpty() ? 0 : 1;
+        // The realm's own AuthZEN endpoint; the profile dpop goes with Keycloak as the PDP
+        URI evaluation = URI.create(realmUrl + "/authzen/access/v1/evaluation");
+        String question = "{\"subject\": {\"type\": \"user\", \"id\": \"bob\"},"
+                + " \"resource\": {\"type\": \"document\", \"id\": \"handbook\"}, \"action\": {\"name\": \"read\"}}";
+        RestClient pdp = RestClient.create();
+        String proof = proofs.proof(DpopProofParameters.builder().htm("POST").htu(evaluation).ath(hash(token)).build());
+        unexpected += expectStatus(pdp.post().uri(evaluation).header("Authorization", "DPoP " + token)
+                .header("DPoP", proof).contentType(MediaType.APPLICATION_JSON).body(question),
+                "the PDP answers the token with a proof of its key", 200);
+        // A proof is good for one request: Keycloak remembers its jti and htu for as long as it is valid
+        unexpected += expectStatus(pdp.post().uri(evaluation).header("Authorization", "DPoP " + token)
+                .header("DPoP", proof).contentType(MediaType.APPLICATION_JSON).body(question),
+                "the PDP refuses the same proof again (a replay)", 401);
+        String foreignProof = SignerDpopProofProvider.of(anotherKey())
+                .proof(DpopProofParameters.builder().htm("POST").htu(evaluation).ath(hash(token)).build());
+        unexpected += expectStatus(pdp.post().uri(evaluation).header("Authorization", "DPoP " + token)
+                .header("DPoP", foreignProof).contentType(MediaType.APPLICATION_JSON).body(question),
+                "the PDP refuses a proof of another key (a stolen token)", 401);
+        // The proof names the method and the URI of its request; this one is for Access Evaluations
+        URI evaluations = URI.create(realmUrl + "/authzen/access/v1/evaluations");
+        String otherEndpointProof = proofs.proof(
+                DpopProofParameters.builder().htm("POST").htu(evaluations).ath(hash(token)).build());
+        unexpected += expectStatus(pdp.post().uri(evaluation).header("Authorization", "DPoP " + token)
+                .header("DPoP", otherEndpointProof).contentType(MediaType.APPLICATION_JSON).body(question),
+                "the PDP refuses a proof for another endpoint", 401);
+        unexpected += expectStatus(pdp.post().uri(evaluation).header("Authorization", "DPoP " + token)
+                .contentType(MediaType.APPLICATION_JSON).body(question),
+                "the PDP refuses the token without a proof", 401);
+        unexpected += expectStatus(pdp.post().uri(evaluation).header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).body(question),
+                "the PDP refuses the token as a bearer token", 401);
+        return unexpected;
+    }
+
+    /** A key of the same kind as the PEP's, but not bound to its token. */
+    private static DpopSigner anotherKey() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+            generator.initialize(new ECGenParameterSpec("secp256r1"));
+            return DpopSigner.of(generator.generateKeyPair());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Every Java runtime creates EC keys on P-256", e);
+        }
+    }
+
+    /** The ath of a proof: the base64url-encoded SHA-256 hash of the token (RFC 9449 section 4.2). */
+    private static String hash(String token) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java runtime has SHA-256", e);
+        }
     }
 
     private String accessToken(MultiValueMap<String, String> form, String name) {

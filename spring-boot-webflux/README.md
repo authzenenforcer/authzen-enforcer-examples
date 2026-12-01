@@ -47,6 +47,11 @@ settings and decision check, with the same results. What differs is listed under
   `authzen.pdp.client-registration-id` names the registration of Spring Security's OAuth 2.0 client
   that obtains, caches and renews the token, and `ReactiveDocumentsApplication` adds connect and
   response timeouts to its token requests. The starter never forwards the caller's token.
+- **DPoP-bound PEP tokens, reactive.** The Spring profile `dpop` binds the PEP's tokens to a key
+  (RFC 9449), defined as a `DpopSigner` bean in
+  [`ReactiveDpopKeys`](src/main/java/io/github/authzenenforcer/examples/springbootwebflux/ReactiveDpopKeys.java).
+  The starter's reactive token client and the PDP client then send a new proof of that key with
+  every request. See [With DPoP-bound tokens](#with-dpop-bound-tokens).
 - **Tokens issued for this API only.** Spring Security accepts an access token of the realm only
   if its audience is `documents-api`, which the realm adds to the tokens of `documents-cli`. Any
   other token of the realm, such as the one the PEP obtains for the PDP, gets `401`.
@@ -203,6 +208,51 @@ document that does not exist gets `404` instead of `403`. Nothing is deleted in 
 The meters and the spans are the same. The [main README](../README.md#cerbos-as-an-authzen-pdp)
 describes how Cerbos behaves as an AuthZEN PDP.
 
+### With DPoP-bound tokens
+
+```bash
+DPOP=1 spring-boot-webflux/run.sh          # the application with the profile dpop as well
+DPOP=1 spring-boot-webflux/run.sh check    # the decision check, DPoP section included
+```
+
+With `DPOP=1`, `run.sh` activates the profiles `keycloak` and `dpop`. The second one only
+contributes the `DpopSigner` bean of
+[`ReactiveDpopKeys`](src/main/java/io/github/authzenenforcer/examples/springbootwebflux/ReactiveDpopKeys.java);
+the registration `pdp` and the realm stay as they are, because Keycloak binds a token to the key of
+the proof that its token request carries. What changes in the application:
+
+- The reactive OAuth 2.0 client obtains the PEP's token through the starter's own token client,
+  which adds a proof to every token request with the signer's `proofAsync` and reads the token
+  type `DPoP` itself: Spring Security's reactive token response reader accepts bearer tokens only,
+  up to 7.2 at least ([spring-projects/spring-security#20189](https://github.com/spring-projects/spring-security/issues/20189)).
+- `ReactiveDocumentsApplication` defines no `tokenResponseClient` with this profile, since the
+  starter refuses to start next to a token client of the application while DPoP is on. Its connect
+  and response timeouts go with it; the starter still cancels a token request after
+  `authzen.pdp.request-timeout`.
+- Every request to the PDP carries `Authorization: DPoP` and a new proof, and a token of another
+  type than `DPoP` fails the request instead of being sent as a bearer token.
+
+`ReactiveDpopKeys` creates an EC key on P-256 when the application starts and keeps it in memory
+only. Signing with it is quick work on the calling thread; a signer backed by an HSM or a key
+management service, as a production application would use, overrides `signAsync`, so that the event
+loop never waits for it.
+
+Besides the usual results, the decision check obtains a token bound to the same key and asks the
+PDP with it directly:
+
+```text
+DPoP
+  DPoP the type of the PEP's token, requested with a proof
+  200 the PDP answers the token with a proof of its key
+  401 the PDP refuses the same proof again (a replay)
+  401 the PDP refuses a proof of another key (a stolen token)
+  401 the PDP refuses a proof for another endpoint
+  401 the PDP refuses the token without a proof
+  401 the PDP refuses the token as a bearer token
+```
+
+With Cerbos as the PDP, the PEP sends no token at all, so `PDP=cerbos DPOP=1` stops with an error.
+
 ## Reactive
 
 - **When the starter decides.** A handler adapter ordered first decides after the request is
@@ -332,6 +382,7 @@ environment variables, such as `EXAMPLE_REALM_URL`.
 | `authzen.enforcer.resource.singularize` | `true` | `/documents/{id}` becomes the type `document` |
 | `server.port` | `8082` | Keycloak uses `8080`, the spring-boot-mvc example `8081` |
 | `authzen.pdp.client-registration-id` | `pdp`; not set with `cerbos` | The registration that obtains the PEP's token |
+| Profile `dpop` | off; on with `DPOP=1` in `run.sh` | DPoP-bound PEP tokens, with the key of a `DpopSigner` bean |
 | `example.pep-client-id` | `document-portal` | The PEP's client in the realm; its secret comes from `DOCUMENT_PORTAL_CLIENT_SECRET` |
 | `authzen.enforcer.subject.properties` | with `cerbos`: `cerbos.roles`, `acr` | Claims sent as subject properties |
 | `management.server.port` | `9082` | Actuator, on `127.0.0.1` only |

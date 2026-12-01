@@ -10,6 +10,7 @@ import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEven
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.security.config.Customizer;
@@ -109,9 +110,12 @@ public class ReactiveDocumentsApplication {
      * reactive OAuth 2.0 client with the registration of {@code authzen.pdp.client-registration-id},
      * and never forwards the caller's token. This bean only adds timeouts to the token requests,
      * which Spring Security's default client does not set. The starter also cancels a token request
-     * that takes longer than {@code authzen.pdp.request-timeout}.
+     * that takes longer than {@code authzen.pdp.request-timeout}. The profile {@code dpop} goes
+     * without this bean: its token requests carry proofs of {@link ReactiveDpopKeys}, which only the
+     * starter's own client adds, and the starter refuses to start next to a client of the application.
      */
     @Bean
+    @Profile("!dpop")
     ReactiveOAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest> tokenResponseClient() {
         HttpClient httpClient = HttpClient.create()
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 2000)

@@ -8,6 +8,7 @@ import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEven
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
@@ -109,8 +110,11 @@ public class DocumentsApplication {
      * OAuth 2.0 client with the registration of {@code authzen.pdp.client-registration-id}, and never
      * forwards the caller's token. This bean only adds timeouts to the token requests, which Spring
      * Security's default client does not set; the converters and the error handler are its defaults.
+     * Not with the profile {@code dpop}: the token requests must then carry proofs, so the starter
+     * uses its own client, with {@code authzen.pdp.connect-timeout} and {@code request-timeout}.
      */
     @Bean
+    @Profile("!dpop")
     OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest> tokenResponseClient() {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(2));

@@ -46,6 +46,11 @@ application on WebFlux.
   `authzen.pdp.client-registration-id` names the registration of Spring Security's OAuth 2.0 client
   that obtains, caches and renews the token, and `DocumentsApplication` adds timeouts to its token
   requests. The starter never forwards the caller's token.
+- **DPoP-bound PEP tokens.** With the Spring profile `dpop`, the PEP's tokens are bound to a key
+  (RFC 9449), so a stolen token alone cannot ask the PDP.
+  [`DpopKeyConfiguration`](src/main/java/io/github/authzenenforcer/examples/springbootmvc/DpopKeyConfiguration.java)
+  defines a `DpopSigner` bean, and the starter sends a proof of its key with every token request and
+  every request to the PDP. See [With DPoP-bound tokens](#with-dpop-bound-tokens).
 - **Tokens issued for this API only.** Spring Security accepts an access token of the realm only
   if its audience is `documents-api`, which the realm adds to the tokens of `documents-cli`. Any
   other token of the realm, such as the one the PEP obtains for the PDP, gets `401`.
@@ -202,6 +207,46 @@ document that does not exist gets `404` instead of `403`. Nothing is deleted in 
 The meters and the spans are the same. The [main README](../README.md#cerbos-as-an-authzen-pdp)
 describes how Cerbos behaves as an AuthZEN PDP.
 
+### With DPoP-bound tokens
+
+```bash
+DPOP=1 spring-boot-mvc/run.sh          # start Keycloak and the application, with the profile dpop
+DPOP=1 spring-boot-mvc/run.sh check    # the decision check, with a DPoP section
+```
+
+The Spring profile `dpop` adds one bean to the default profile `keycloak`: the `DpopSigner` of
+[`DpopKeyConfiguration`](src/main/java/io/github/authzenenforcer/examples/springbootmvc/DpopKeyConfiguration.java).
+The registration `pdp` stays, and the realm needs no setting: Keycloak binds the token to the key
+when the token request carries a proof. With the bean, the starter
+
+- sends a new proof with every token request, and `Authorization: DPoP` with a new proof with every
+  request to the PDP, retries included;
+- refuses a token of another type than `DPoP`, so the PEP never falls back to a bearer token;
+- obtains the token with its own client, which adds the proofs and uses `authzen.pdp.connect-timeout`
+  and `authzen.pdp.request-timeout`. The profile leaves out the `tokenResponseClient` bean of
+  `DocumentsApplication`: the starter does not start next to a token client of the application
+  while DPoP is on.
+
+The key is an EC key on P-256 for ES256, created at every start, so the example needs no key file. In
+production, load the key from a keystore, or keep it in an HSM or a key management service.
+
+The decision check expects the same results and adds a section that asks the PDP directly, with a
+token bound to the same key:
+
+```text
+DPoP
+  DPoP the type of the PEP's token, requested with a proof
+  200 the PDP answers the token with a proof of its key
+  401 the PDP refuses the same proof again (a replay)
+  401 the PDP refuses a proof of another key (a stolen token)
+  401 the PDP refuses a proof for another endpoint
+  401 the PDP refuses the token without a proof
+  401 the PDP refuses the token as a bearer token
+```
+
+DPoP needs Keycloak as the PDP: the PEP sends Cerbos no token, so `run.sh` refuses `DPOP=1` with
+`PDP=cerbos`.
+
 ## Metrics and health
 
 The starter configures metrics when `authzen-enforcer-micrometer` is present and there is a
@@ -302,6 +347,7 @@ environment variables, such as `EXAMPLE_REALM_URL`.
 | `authzen.enforcer.resource.singularize` | `true` | `/documents/{id}` becomes the type `document` |
 | `server.port` | `8081` | Keycloak uses `8080` |
 | `authzen.pdp.client-registration-id` | `pdp`; not set with `cerbos` | The registration that obtains the PEP's token |
+| Profile `dpop` | off; on with `DPOP=1` in `run.sh` | DPoP-bound PEP tokens, with the key of a `DpopSigner` bean |
 | `example.pep-client-id` | `document-portal` | The PEP's client in the realm; its secret comes from `DOCUMENT_PORTAL_CLIENT_SECRET` |
 | `authzen.enforcer.subject.properties` | with `cerbos`: `cerbos.roles`, `acr` | Claims sent as subject properties |
 | `management.server.port` | `9081` | Actuator, on `127.0.0.1` only |
