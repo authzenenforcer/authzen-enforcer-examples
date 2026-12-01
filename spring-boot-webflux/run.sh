@@ -16,6 +16,8 @@
 # Settings, all optional:
 #   KEYCLOAK_PORT  the port of Keycloak, default 8080; kept in .env once given
 #   PDP=cerbos     Cerbos as the PDP instead of Keycloak, with the policies in cerbos/
+#   DPOP=1         DPoP-bound tokens (RFC 9449) for the PEP, with the application profile dpop;
+#                  Keycloak as the PDP only, since the PEP sends Cerbos no token
 #   CERBOS_PORT    the port of Cerbos, default 3592
 #   DEBUG=1        start the application with a debugger port on 127.0.0.1:5005
 #   MANAGEMENT_SERVER_PORT
@@ -75,6 +77,22 @@ load_env() {
             ;;
         *)
             echo "PDP must be keycloak or cerbos" >&2
+            exit 2
+            ;;
+    esac
+    case "${DPOP:-}" in
+        '' | 0)
+            ;;
+        1)
+            if [ "$PDP" != keycloak ]; then
+                echo "DPOP=1 needs Keycloak as the PDP: the PEP sends Cerbos no token" >&2
+                exit 2
+            fi
+            # The key of the PEP's tokens comes from a DpopSigner bean of the profile dpop
+            PDP_ARGS="--spring.profiles.active=keycloak,dpop"
+            ;;
+        *)
+            echo "DPOP must be 1 or unset" >&2
             exit 2
             ;;
     esac
@@ -149,7 +167,11 @@ demo() {
     actuator=http://127.0.0.1:${MANAGEMENT_SERVER_PORT:-9082}/actuator
     bob=$(token bob)
     echo
-    echo "Calls to the application, $APP_URL, with $PDP as the PDP:"
+    tokens=""
+    if [ "${DPOP:-}" = 1 ]; then
+        tokens=" and DPoP-bound tokens for the PEP"
+    fi
+    echo "Calls to the application, $APP_URL, with $PDP as the PDP$tokens:"
     call "$bob" GET /documents/handbook "bob reads the handbook"
     call "$bob" DELETE /documents/handbook "bob deletes the handbook (only admins may)"
     call "" GET /documents/handbook "a caller without a token reads the handbook"
