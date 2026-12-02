@@ -1,0 +1,44 @@
+# An application built for Cerbos as the PDP. The Keycloak realm of compose.yaml issues the callers'
+# tokens; Cerbos decides with the policies in cerbos/ of the repository root. Override any setting on
+# the command line, such as --example.realm-url=..., or with environment variables.
+server:
+  # Keycloak uses 8080, spring-boot-mvc 8081 and spring-boot-webflux 8082
+  port: 8083
+
+spring:
+  datasource:
+    # An in-memory database, filled from schema.sql and data.sql at every start
+    url: jdbc:h2:mem:reports;DB_CLOSE_DELAY=-1
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Access tokens of the realm issued for this API, as for the other Spring examples. Plain
+          # HTTP only because Keycloak runs on this machine
+          issuer-uri: ${example.realm-url}
+          audiences: documents-api
+
+authzen:
+  pdp:
+    # The HTTP API of the Cerbos of compose.yaml, its AuthZEN endpoints and its query plans alike.
+    # Cerbos does not authenticate PEPs in this configuration, so the PEP sends no token; restrict
+    # who can reach it, for example with TLS and network policies
+    url: ${example.cerbos-url}
+  enforcer:
+    subject:
+      # The report policy compares the owner of a report with the principal's id, a username
+      id-claim: preferred_username
+      properties:
+        # Cerbos takes the principal's roles from this property; the realm's tokens carry them in
+        # realm_access.roles
+        cerbos.roles: realm_access.roles
+    resource:
+      # /reports/{id} becomes {"type": "report", ...}, the kind of the Cerbos policy
+      singularize: true
+
+example:
+  realm-url: http://127.0.0.1:8080/realms/authzen-examples
+  cerbos-url: http://127.0.0.1:3592
+  # The check gets user tokens from the realm's public client documents-cli
+  token-url: ${example.realm-url}/protocol/openid-connect/token
+  user-client-id: documents-cli

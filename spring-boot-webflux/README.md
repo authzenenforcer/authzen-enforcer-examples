@@ -399,7 +399,7 @@ environment variables, such as `EXAMPLE_REALM_URL`.
   `@CheckPermission(resourceProperties = "name=expression")` or loads them from its own store with a
   `ResourcePropertyLoader` bean; see
   [Properties the request does not hold](https://github.com/authzenenforcer/authzen-enforcer/blob/v0.6.0/docs/spring-boot.md#properties-the-request-does-not-hold).
-  Policies on such attributes are planned for an example built for Cerbos
-  ([#34](https://github.com/authzenenforcer/authzen-enforcer-examples/issues/34)).
+  [spring-boot-cerbos](../spring-boot-cerbos), an example built for Cerbos, loads such attributes
+  and has policies on them.
 - The client subject (`{"type": "client", "id": "document-portal"}`): the subject is always the
   caller of the request.
