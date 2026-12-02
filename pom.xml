@@ -17,6 +17,7 @@
         <module>plain-java</module>
         <module>spring-boot-mvc</module>
         <module>spring-boot-webflux</module>
+        <module>spring-boot-cerbos</module>
     </modules>
 
     <properties>

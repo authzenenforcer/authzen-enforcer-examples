@@ -1,0 +1,38 @@
+# The reports of spring-boot-cerbos, an application built for Cerbos. Unlike the documents, the rules
+# name no report: they decide on the attributes that the application loads from its table and sends
+# as AuthZEN resource properties, classification and owner. So Cerbos can also turn them into a query
+# plan, a filter for that table, with which the application lists only the reports a caller may read.
+#
+# The reports are for the project staff: hr may list the collection but reads no report. Anything not
+# allowed here is denied.
+---
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "report"
+  version: "default"
+  rules:
+    # The staff reads the reports that are not confidential
+    - actions: ["read"]
+      effect: EFFECT_ALLOW
+      roles: ["viewer", "editor"]
+      condition:
+        match:
+          expr: request.resource.attr.classification in ["public", "internal"]
+    # Everyone of the staff reads their own reports, also the confidential ones
+    - actions: ["read"]
+      effect: EFFECT_ALLOW
+      roles: ["viewer", "editor"]
+      condition:
+        match:
+          expr: request.resource.attr.owner == request.principal.id
+    # Editors update their own reports
+    - actions: ["update"]
+      effect: EFFECT_ALLOW
+      roles: ["editor"]
+      condition:
+        match:
+          expr: request.resource.attr.owner == request.principal.id
+    # Admins read and update every report
+    - actions: ["read", "update"]
+      effect: EFFECT_ALLOW
+      roles: ["admin"]

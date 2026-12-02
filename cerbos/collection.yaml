@@ -19,3 +19,17 @@ resourcePolicy:
       condition:
         match:
           expr: request.resource.id == "document"
+    # The reports of spring-boot-cerbos: which of them a caller reads, the query plan of the report
+    # policy decides
+    - actions: ["list"]
+      effect: EFFECT_ALLOW
+      roles: ["viewer", "editor", "admin", "hr"]
+      condition:
+        match:
+          expr: request.resource.id == "report"
+    - actions: ["create"]
+      effect: EFFECT_ALLOW
+      roles: ["editor", "admin"]
+      condition:
+        match:
+          expr: request.resource.id == "report"

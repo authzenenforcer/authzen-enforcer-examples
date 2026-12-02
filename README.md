@@ -18,17 +18,19 @@ All examples talk to the same Policy Decision Point (PDP): a [Keycloak](https://
 container with the experimental AuthZEN feature enabled and a realm prepared for these examples.
 The Spring examples can ask [Cerbos](https://www.cerbos.dev/) instead, with the same code and
 another Spring profile, while Keycloak still issues the tokens; see
-[Cerbos as an AuthZEN PDP](#cerbos-as-an-authzen-pdp).
+[Cerbos as an AuthZEN PDP](#cerbos-as-an-authzen-pdp). One example is built for Cerbos and uses
+what only Cerbos offers.
 
 | Example | Shows | Status |
 |---|---|---|
 | [`plain-java`](plain-java) | Metadata discovery, single and batch evaluations, a credential provider, fail-closed decisions, the circuit breaker, metrics with Micrometer, traces with OpenTelemetry | Available |
 | [`spring-boot-mvc`](spring-boot-mvc) | `@CheckPermission` in Spring MVC with Spring Security: inferred actions and resources, explicit values, context from claims, a batch with `deny_on_first_deny`, DPoP-bound PEP tokens, metrics and health with Actuator, traces with OpenTelemetry | Available |
 | [`spring-boot-webflux`](spring-boot-webflux) | The same application on Spring WebFlux: reactive enforcement, the reactive OAuth 2.0 client with DPoP-bound tokens, batches with `ReactiveAuthZenClient`, traces in the request's trace | Available |
+| [`spring-boot-cerbos`](spring-boot-cerbos) | An application built for Cerbos: policies on attributes of the resource, loaded from the application's table with a `ResourcePropertyLoader`, and lists filtered with Cerbos's query plans, which are not part of AuthZEN | Available |
 
-Every example records its calls to the PDP as OpenTelemetry spans in the trace of the application,
-and sends that trace to the PDP in the `traceparent` header. A Quarkus example will follow when that
-integration is released.
+Every example except spring-boot-cerbos records its calls to the PDP as OpenTelemetry spans in the
+trace of the application, and sends that trace to the PDP in the `traceparent` header. A Quarkus
+example will follow when that integration is released.
 
 ## Requirements
 
@@ -82,18 +84,20 @@ With the PDP running and `DOCUMENT_PORTAL_CLIENT_SECRET` set in the same shell:
 mvn -q -f plain-java compile exec:java
 ```
 
-The `spring-boot-mvc` and `spring-boot-webflux` examples are applications that keep running; their
-scripts start the PDP as well and keep the secrets in `.env`, see
-[spring-boot-mvc](spring-boot-mvc/README.md) and [spring-boot-webflux](spring-boot-webflux/README.md):
+The Spring examples are applications that keep running; their scripts start the PDP as well and
+keep the secrets in `.env`, see [spring-boot-mvc](spring-boot-mvc/README.md),
+[spring-boot-webflux](spring-boot-webflux/README.md) and
+[spring-boot-cerbos](spring-boot-cerbos/README.md):
 
 ```bash
 spring-boot-mvc/run.sh               # on port 8081
 spring-boot-webflux/run.sh           # on port 8082
 PDP=cerbos spring-boot-mvc/run.sh    # with Cerbos as the PDP
 DPOP=1 spring-boot-mvc/run.sh        # with DPoP-bound tokens for the PEP
+spring-boot-cerbos/run.sh            # on port 8083, with Cerbos
 ```
 
-Each example compares the decisions it gets with the ones the realm should make and exits with
+Each example compares the decisions it gets with the expected ones and exits with
 status 1 if any differ. The PDP URL and the other settings have defaults that fit this Keycloak;
 `-D` on the command line overrides them, as each example's README describes. `mvn verify` in the
 repository root builds all examples.
@@ -219,7 +223,11 @@ configuration and affects how the profile is written:
   the documents that the scenario treats differently, the salary report and the release notes. So
   unlike the realm, Cerbos lets bob list the document he creates, and lets alice delete a document
   that does not exist, which the application then answers with `404`. Policies on attributes of
-  the documents, such as a classification, would need the PEP to send them.
+  the documents, such as a classification, would need the PEP to send them;
+  [spring-boot-cerbos](spring-boot-cerbos) has such policies, for reports.
+- **Query plans are Cerbos's own API** (`/api/plan/resources`), not part of AuthZEN: Cerbos turns a
+  policy into a condition that filters a data store, so that an application loads only what the
+  caller may see. spring-boot-cerbos lists its reports with them.
 - **A request without roles, an unknown kind or an action that no rule allows is a deny**
   (`"decision": false`), not an error.
 

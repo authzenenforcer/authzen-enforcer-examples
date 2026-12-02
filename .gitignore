@@ -13,7 +13,8 @@ target/
 
 ### jenv ###
 .java-version
-### Secrets and logs of the Spring Boot examples (spring-boot-mvc/run.sh, spring-boot-webflux/run.sh) ###
+### Secrets and logs of the Spring Boot examples (spring-boot-mvc/run.sh, spring-boot-webflux/run.sh, spring-boot-cerbos/run.sh) ###
 .env
 app.log
 app-webflux.log
+app-cerbos.log

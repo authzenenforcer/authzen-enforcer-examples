@@ -84,6 +84,9 @@ jobs:
         run: PDP=cerbos spring-boot-mvc/run.sh check
       - name: Run the decision check of spring-boot-webflux with Cerbos
         run: PDP=cerbos spring-boot-webflux/run.sh check
+      # An application built for Cerbos: decisions on attributes from its table, lists from query plans
+      - name: Run the reports check of spring-boot-cerbos
+        run: spring-boot-cerbos/run.sh check
       - name: Keycloak and Cerbos logs
         if: failure()
         run: docker compose --profile cerbos logs
