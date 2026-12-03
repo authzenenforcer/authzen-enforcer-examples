@@ -27,6 +27,9 @@
         <client.id>document-portal</client.id>
         <!-- Used to show the fail-closed behaviour; nothing should answer there -->
         <unreachable.pdp.url>http://127.0.0.1:9</unreachable.pdp.url>
+        <!-- Empty: the spans stay in memory. With an OTLP/HTTP endpoint, such as that of the Jaeger
+             of compose.yaml, -Dotlp.endpoint=http://127.0.0.1:4318/v1/traces, they go there as well -->
+        <otlp.endpoint></otlp.endpoint>
     </properties>
 
     <dependencyManagement>
@@ -78,6 +81,11 @@
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-sdk</artifactId>
         </dependency>
+        <!-- Only for -Dotlp.endpoint=... -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
@@ -114,6 +122,10 @@
                         <systemProperty>
                             <key>unreachable.pdp.url</key>
                             <value>${unreachable.pdp.url}</value>
+                        </systemProperty>
+                        <systemProperty>
+                            <key>otlp.endpoint</key>
+                            <value>${otlp.endpoint}</value>
                         </systemProperty>
                     </systemProperties>
                 </configuration>

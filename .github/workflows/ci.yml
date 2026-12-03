@@ -87,9 +87,21 @@ jobs:
       # An application built for Cerbos: decisions on attributes from its table, lists from query plans
       - name: Run the reports check of spring-boot-cerbos
         run: spring-boot-cerbos/run.sh check
-      - name: Keycloak and Cerbos logs
+      # The traces in Jaeger: Keycloak restarts with tracing, and every exchange of an example with it
+      # must have Keycloak's span under it, joined by the traceparent the PEP sends
+      - name: Run plain-java with Jaeger
+        run: |
+          KEYCLOAK_TRACING=true docker compose --profile jaeger up --wait
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          .github/scripts/mvn-retry.sh -B -ntp -q -f plain-java exec:java -Dotlp.endpoint=http://127.0.0.1:4318/v1/traces
+          jaeger/check-traces.sh plain-java "$since"
+      - name: Run the decision check of spring-boot-mvc with Jaeger
+        run: JAEGER=1 spring-boot-mvc/run.sh check
+      - name: Run the decision check of spring-boot-webflux with Jaeger
+        run: JAEGER=1 spring-boot-webflux/run.sh check
+      - name: Keycloak, Cerbos and Jaeger logs
         if: failure()
-        run: docker compose --profile cerbos logs
-      - name: Stop Keycloak and Cerbos
+        run: docker compose --profile cerbos --profile jaeger logs
+      - name: Stop Keycloak, Cerbos and Jaeger
         if: always()
-        run: docker compose --profile cerbos down
+        run: docker compose --profile cerbos --profile jaeger down

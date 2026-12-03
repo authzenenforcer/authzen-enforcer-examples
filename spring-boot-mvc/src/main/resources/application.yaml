@@ -7,6 +7,9 @@ server:
   port: 8081
 
 spring:
+  application:
+    # The service of the spans in a tracing backend, and the name in the log lines
+    name: spring-boot-mvc
   profiles:
     # The PDP when no profile is chosen
     default: keycloak
@@ -64,8 +67,9 @@ management:
   otlp:
     metrics:
       export:
-        # No OTLP collector runs here: the metrics stay in Actuator. The spans go to the log; to send
-        # them to a collector instead, set management.opentelemetry.tracing.export.otlp.endpoint
+        # No OTLP collector for metrics runs here: the metrics stay in Actuator. The spans go to the
+        # log, and to a tracing backend as well when management.opentelemetry.tracing.export.otlp.endpoint
+        # is set, as run.sh does with JAEGER=1
         enabled: false
 
 example:
