@@ -242,6 +242,28 @@ them in memory here, with a `SpanExporter` of the example; an application export
 tracing backend instead, for example with the OTLP exporter of the OpenTelemetry SDK. Only the
 portal client is traced: a client without a tracer records no spans and sends no `traceparent`.
 
+With `-Dotlp.endpoint`, the example sends its spans to a tracing backend over OTLP/HTTP as well,
+with a `BatchSpanProcessor` and the service name `plain-java`. With the Jaeger of this repository,
+started with tracing on in Keycloak (see the [main README](../README.md#traces-in-jaeger)), every
+exchange with the PDP has Keycloak's span under it; CI checks this with
+[`jaeger/check-traces.sh`](../jaeger/check-traces.sh):
+
+```bash
+KEYCLOAK_TRACING=true docker compose --profile jaeger up --wait    # from the repository root
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+mvn -q -f plain-java compile exec:java -Dotlp.endpoint=http://127.0.0.1:4318/v1/traces
+jaeger/check-traces.sh plain-java "$since"
+```
+
+```text
+Traces in Jaeger (http://127.0.0.1:16686)
+  trace 8e1072852bc8bfa24a03ae671647d680
+  plain-java: authzen evaluation (INTERNAL)
+     └─ plain-java: POST (CLIENT)
+        └─ keycloak: POST /realms/{realm}/{extension}/access/v1/evaluation (SERVER)
+  20 of 20 exchanges with the PDP have the span of Keycloak under them
+```
+
 ## Configuration
 
 The settings are Maven properties with defaults in [`pom.xml`](pom.xml); `-D` on the command line
@@ -254,6 +276,7 @@ the shell history and the process list would show a value given on the command l
 | `token.url` | `${pdp.url}/protocol/openid-connect/token` | The token endpoint for the client credentials grant |
 | `client.id` | `document-portal` | The PEP's client |
 | `unreachable.pdp.url` | `http://127.0.0.1:9` | An address where no PDP answers, for the fail-closed step |
+| `otlp.endpoint` | empty | An OTLP/HTTP endpoint for the spans, such as `http://127.0.0.1:4318/v1/traces`; empty keeps them in memory |
 | `DOCUMENT_PORTAL_CLIENT_SECRET` (environment) | none, required | The secret of the PEP's client |
 
 The expected decisions are those of the `authzen-examples` realm, so another PDP needs the same

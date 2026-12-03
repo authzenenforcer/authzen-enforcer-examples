@@ -6,7 +6,7 @@
 #                                       both keep running
 #   spring-boot-webflux/run.sh check    run the decision check of the application, then stop it;
 #                                       exits with 1 if a status or a meter differs from the expected one
-#   spring-boot-webflux/run.sh stop     stop the application, Keycloak and Cerbos
+#   spring-boot-webflux/run.sh stop     stop the application, Keycloak, Cerbos and Jaeger
 #
 # The secrets of the realm are kept in .env in the repository root, which Git ignores and Docker
 # Compose reads by itself. The first run creates it, from DOCUMENT_PORTAL_CLIENT_SECRET and
@@ -19,6 +19,10 @@
 #   DPOP=1         DPoP-bound tokens (RFC 9449) for the PEP, with the application profile dpop;
 #                  Keycloak as the PDP only, since the PEP sends Cerbos no token
 #   CERBOS_PORT    the port of Cerbos, default 3592
+#   JAEGER=1       send the spans of the application and of Keycloak to Jaeger, which starts with
+#                  them; Keycloak as the PDP only. The check then also checks the traces in Jaeger
+#   JAEGER_UI_PORT, JAEGER_OTLP_PORT
+#                  the ports of Jaeger's UI, default 16686, and of its OTLP/HTTP receiver, default 4318
 #   DEBUG=1        start the application with a debugger port on 127.0.0.1:5005
 #   MANAGEMENT_SERVER_PORT
 #                  the port of Actuator on 127.0.0.1, default 9082
@@ -31,6 +35,8 @@ cd "$(dirname "$0")/.."
 ENV_FILE=.env
 APP_JAR=spring-boot-webflux/target/spring-boot-webflux-1.0-SNAPSHOT.jar
 PID_FILE=spring-boot-webflux/target/app.pid
+# spring.application.name, the service of the spans
+SERVICE_NAME=spring-boot-webflux
 LOG_FILE=app-webflux.log
 APP_URL=http://127.0.0.1:8082
 
@@ -96,6 +102,37 @@ load_env() {
             exit 2
             ;;
     esac
+    TRACE_ARGS=""
+    COMPOSE_JAEGER=""
+    # Set here in either case, so that a value in the shell cannot point Keycloak at a missing Jaeger
+    KEYCLOAK_TRACING=false
+    case "${JAEGER:-}" in
+        '' | 0)
+            ;;
+        1)
+            if [ "$PDP" != keycloak ]; then
+                echo "JAEGER=1 needs Keycloak as the PDP, whose spans it shows" >&2
+                exit 2
+            fi
+            for port in "${JAEGER_UI_PORT:-16686}" "${JAEGER_OTLP_PORT:-4318}"; do
+                case "$port" in
+                    '' | *[!0-9]*)
+                        echo "JAEGER_UI_PORT and JAEGER_OTLP_PORT must be port numbers" >&2
+                        exit 2
+                        ;;
+                esac
+            done
+            # The spans still go to the log as well
+            TRACE_ARGS="--management.opentelemetry.tracing.export.otlp.endpoint=http://127.0.0.1:${JAEGER_OTLP_PORT:-4318}/v1/traces"
+            COMPOSE_JAEGER="--profile jaeger"
+            KEYCLOAK_TRACING=true
+            ;;
+        *)
+            echo "JAEGER must be 1 or unset" >&2
+            exit 2
+            ;;
+    esac
+    export KEYCLOAK_TRACING
 }
 
 start_containers() {
@@ -103,10 +140,10 @@ start_containers() {
     running=$(docker compose exec -T keycloak printenv DOCUMENT_PORTAL_CLIENT_SECRET 2>/dev/null || true)
     if [ -n "$running" ] && [ "$running" != "$DOCUMENT_PORTAL_CLIENT_SECRET" ]; then
         echo "Keycloak runs with other secrets than $ENV_FILE; starting a fresh one"
-        docker compose --profile cerbos down
+        docker compose --profile cerbos --profile jaeger down
     fi
     # shellcheck disable=SC2086
-    docker compose $COMPOSE_PROFILE up --wait
+    docker compose $COMPOSE_PROFILE $COMPOSE_JAEGER up --wait
 }
 
 start_app() {
@@ -117,7 +154,7 @@ start_app() {
         debug="-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005"
     fi
     # shellcheck disable=SC2086
-    java $debug -jar "$APP_JAR" --example.realm-url="$REALM" $PDP_ARGS > "$LOG_FILE" 2>&1 &
+    java $debug -jar "$APP_JAR" --example.realm-url="$REALM" $PDP_ARGS $TRACE_ARGS > "$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"
 }
 
@@ -190,6 +227,14 @@ demo() {
     echo "  curl -s $actuator/health/authzen | jq"
     echo "  curl -s $actuator/metrics/authzen.enforcements | jq"
     echo
+    if [ "${JAEGER:-}" = 1 ]; then
+        echo "The traces, with the spans of Keycloak under the calls to the PDP, are in Jaeger: open"
+        echo "http://127.0.0.1:${JAEGER_UI_PORT:-16686} and choose the service $SERVICE_NAME."
+        echo
+    else
+        echo "The spans go to the log only; JAEGER=1 sends them to Jaeger as well."
+        echo
+    fi
     echo "Stop them with: spring-boot-webflux/run.sh stop"
 }
 
@@ -206,13 +251,18 @@ case "${1:-start}" in
         start_containers
         stop_app
         mvn -q -f spring-boot-webflux package
+        since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         # shellcheck disable=SC2086
-        java -jar "$APP_JAR" --example.realm-url="$REALM" $PDP_ARGS --example.check=true
+        java -jar "$APP_JAR" --example.realm-url="$REALM" $PDP_ARGS $TRACE_ARGS --example.check=true
+        if [ "${JAEGER:-}" = 1 ]; then
+            echo
+            jaeger/check-traces.sh "$SERVICE_NAME" "$since"
+        fi
         ;;
     stop)
         load_env
         stop_app
-        docker compose --profile cerbos down
+        docker compose --profile cerbos --profile jaeger down
         ;;
     *)
         echo "Usage: $0 [start|check|stop]" >&2

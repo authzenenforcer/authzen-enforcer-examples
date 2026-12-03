@@ -17,6 +17,15 @@
 #   docker compose --profile cerbos up --wait
 #
 # CERBOS_ADDRESS and CERBOS_PORT set where its HTTP API is published (default 127.0.0.1:3592).
+#
+# Jaeger collects the traces of the examples, off by default as well. It starts with the profile
+# jaeger, and KEYCLOAK_TRACING=true lets Keycloak send its own spans to it, so that a trace shows
+# the call to the PDP and what Keycloak did for it:
+#
+#   KEYCLOAK_TRACING=true docker compose --profile jaeger up --wait
+#
+# JAEGER_ADDRESS, JAEGER_UI_PORT and JAEGER_OTLP_PORT set where its UI (default 127.0.0.1:16686)
+# and its OTLP/HTTP receiver (default 127.0.0.1:4318) are published.
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
@@ -28,6 +37,12 @@ services:
       # a value here, Compose passes these on only when they are set where it runs
       KC_BOOTSTRAP_ADMIN_USERNAME:
       KC_BOOTSTRAP_ADMIN_PASSWORD:
+      # Off unless KEYCLOAK_TRACING=true; Keycloak then joins the trace context the PEP sends and
+      # exports its spans to Jaeger, which runs with the profile jaeger. The endpoint is set through
+      # the Quarkus property that Keycloak's option tracing-endpoint maps to: with tracing off,
+      # Keycloak warns about a tracing-endpoint it was given, with tracing on it suggests that option
+      KC_TRACING_ENABLED: ${KEYCLOAK_TRACING:-false}
+      QUARKUS_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4317
     ports:
       - "${KEYCLOAK_ADDRESS:-127.0.0.1}:${KEYCLOAK_PORT:-8080}:8080"
     volumes:
@@ -57,6 +72,19 @@ services:
     healthcheck:
       # The image's own check, more often than its default
       test: ["CMD", "/cerbos", "healthcheck"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["jaeger"]
+    # Keeps the traces in memory: they are gone when the container stops. Neither the UI nor the
+    # receiver authenticates, so both are published on this machine only
+    ports:
+      - "${JAEGER_ADDRESS:-127.0.0.1}:${JAEGER_UI_PORT:-16686}:16686"
+      - "${JAEGER_ADDRESS:-127.0.0.1}:${JAEGER_OTLP_PORT:-4318}:4318"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/status"]
       interval: 2s
       timeout: 2s
       retries: 15

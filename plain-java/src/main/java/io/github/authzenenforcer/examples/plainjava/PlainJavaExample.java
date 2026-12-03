@@ -26,13 +26,17 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Scope;
+import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
 import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 
 import java.lang.System.Logger;
@@ -59,6 +63,8 @@ public final class PlainJavaExample {
 
     private static final Logger LOG = System.getLogger(PlainJavaExample.class.getName());
     private static final String CLIENT_SECRET_VARIABLE = "DOCUMENT_PORTAL_CLIENT_SECRET";
+    // The service of the spans in a tracing backend
+    private static final String SERVICE_NAME = "plain-java";
 
     private static final Resource HANDBOOK = Resource.of("document", "handbook");
     private static final Resource SALARY_REPORT = Resource.of("document", "salary-report");
@@ -109,11 +115,20 @@ public final class PlainJavaExample {
         MeterRegistry registry = new SimpleMeterRegistry();
 
         // The OpenTelemetry SDK keeps the spans in memory here, to show them; an application
-        // exports them to its tracing backend instead
+        // exports them to its tracing backend instead. The service name tells them apart there
         RecordedSpans spans = new RecordedSpans();
-        SdkTracerProvider tracerProvider = SdkTracerProvider.builder()
-                .addSpanProcessor(SimpleSpanProcessor.create(spans))
-                .build();
+        SdkTracerProviderBuilder tracing = SdkTracerProvider.builder()
+                .setResource(io.opentelemetry.sdk.resources.Resource.getDefault().merge(
+                        io.opentelemetry.sdk.resources.Resource.create(
+                                Attributes.of(AttributeKey.stringKey("service.name"), SERVICE_NAME))))
+                .addSpanProcessor(SimpleSpanProcessor.create(spans));
+        // With -Dotlp.endpoint=..., such as the Jaeger of compose.yaml, the spans go there as well
+        String otlpEndpoint = System.getProperty("otlp.endpoint", "");
+        if (!otlpEndpoint.isBlank()) {
+            tracing.addSpanProcessor(BatchSpanProcessor.builder(
+                    OtlpHttpSpanExporter.builder().setEndpoint(otlpEndpoint).build()).build());
+        }
+        SdkTracerProvider tracerProvider = tracing.build();
         OpenTelemetrySdk openTelemetry = OpenTelemetrySdk.builder().setTracerProvider(tracerProvider).build();
 
         // The trace context the client sends to the PDP with each exchange, by request id

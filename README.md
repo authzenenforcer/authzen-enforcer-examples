@@ -29,7 +29,9 @@ what only Cerbos offers.
 | [`spring-boot-cerbos`](spring-boot-cerbos) | An application built for Cerbos: policies on attributes of the resource, loaded from the application's table with a `ResourcePropertyLoader`, and lists filtered with Cerbos's query plans, which are not part of AuthZEN | Available |
 
 Every example except spring-boot-cerbos records its calls to the PDP as OpenTelemetry spans in the
-trace of the application, and sends that trace to the PDP in the `traceparent` header. A Quarkus
+trace of the application, and sends that trace to the PDP in the `traceparent` header. With
+[Jaeger](#traces-in-jaeger), one trace shows a request, its calls to the PDP and what Keycloak did
+for each of them. A Quarkus
 example will follow when that integration is released.
 
 ## Requirements
@@ -94,6 +96,7 @@ spring-boot-mvc/run.sh               # on port 8081
 spring-boot-webflux/run.sh           # on port 8082
 PDP=cerbos spring-boot-mvc/run.sh    # with Cerbos as the PDP
 DPOP=1 spring-boot-mvc/run.sh        # with DPoP-bound tokens for the PEP
+JAEGER=1 spring-boot-mvc/run.sh      # with the traces in Jaeger
 spring-boot-cerbos/run.sh            # on port 8083, with Cerbos
 ```
 
@@ -230,6 +233,71 @@ configuration and affects how the profile is written:
   caller may see. spring-boot-cerbos lists its reports with them.
 - **A request without roles, an unknown kind or an action that no rule allows is a deny**
   (`"decision": false`), not an error.
+
+## Traces in Jaeger
+
+The examples write their spans to the log or keep them in memory, so no tracing backend is needed.
+To look at whole traces, start [Jaeger](https://www.jaegertracing.io/) with the profile `jaeger`
+and let Keycloak send its own spans to it:
+
+```bash
+KEYCLOAK_TRACING=true docker compose --profile jaeger up --wait
+```
+
+`JAEGER=1` in the `run.sh` of spring-boot-mvc and spring-boot-webflux does this, and points the
+application at Jaeger with `management.opentelemetry.tracing.export.otlp.endpoint`; plain-java
+takes `-Dotlp.endpoint`:
+
+```bash
+JAEGER=1 spring-boot-mvc/run.sh
+mvn -q -f plain-java compile exec:java -Dotlp.endpoint=http://127.0.0.1:4318/v1/traces
+```
+
+Without them, Keycloak runs without tracing and the applications keep their log or in-memory
+export. Jaeger publishes its UI on `http://127.0.0.1:16686` and its OTLP/HTTP receiver on
+`http://127.0.0.1:4318`; `JAEGER_ADDRESS`, `JAEGER_UI_PORT` and `JAEGER_OTLP_PORT` change them.
+Keycloak sends its spans to Jaeger inside the Compose network. Jaeger keeps the traces in memory
+until the container stops, and neither the UI nor the receiver authenticates, so both are
+published on this machine only.
+
+In the UI, choose the service of an example, such as `spring-boot-mvc`, and **Find Traces**. Each
+request is a trace; the PEP's exchange with the PDP has Keycloak's span under it, because Keycloak
+continues the trace context that the PEP sends in `traceparent`:
+
+```text
+spring-boot-mvc   http get /documents/{id}                                SERVER
+└─ spring-boot-mvc   authzen evaluation                                   INTERNAL
+   └─ spring-boot-mvc   POST                                              CLIENT
+      └─ keycloak   POST /realms/{realm}/{extension}/access/v1/evaluation SERVER
+         ├─ keycloak   RealmsResource.resolveRealmExtension
+         └─ keycloak   AuthZenResource.evaluate
+            └─ keycloak   SELECT ... (one span for each database query)
+```
+
+Keycloak's spans show how long it took to decide and which queries it ran for a decision. They
+carry the client id of the PEP, Keycloak's session ids and the address of the caller; the
+queries are recorded with placeholders, without their values. Keycloak 26.8.2 also traces its
+transaction commits.
+
+The decision checks look at the traces too: with `JAEGER=1`, `run.sh check` and the CI run
+[`jaeger/check-traces.sh`](jaeger/check-traces.sh), which fails unless every exchange of the
+example that got an answer has Keycloak's span under it in the same trace:
+
+```text
+Traces in Jaeger (http://127.0.0.1:16686)
+  trace 01024680d1aad2a9f7da2cd595d1eee4
+  spring-boot-mvc: http post /documents/bulk-delete (SERVER)
+     └─ spring-boot-mvc: authzen evaluations (INTERNAL)
+        └─ spring-boot-mvc: POST (CLIENT)
+           └─ keycloak: POST /realms/{realm}/{extension}/access/v1/evaluations (SERVER)
+  18 of 18 exchanges with the PDP have the span of Keycloak under them
+```
+
+`compose.yaml` gives Keycloak the endpoint as the Quarkus property
+`quarkus.otel.exporter.otlp.traces.endpoint`, which Keycloak's option `tracing-endpoint` maps to:
+Keycloak warns about a `tracing-endpoint` given while tracing is off, so the option would add a
+warning to every start without Jaeger. With tracing on, Keycloak suggests the option instead.
+Cerbos is not part of this profile, and `run.sh` refuses `PDP=cerbos JAEGER=1`.
 
 ## License
 

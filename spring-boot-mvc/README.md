@@ -111,6 +111,7 @@ serves the documents API. The users are `alice` (admin), `bob` (editor), `carol`
 | `DEBUG=1 spring-boot-mvc/run.sh` | the application with a debugger port on `127.0.0.1:5005`, for your IDE's remote debugging |
 | `PDP=cerbos spring-boot-mvc/run.sh` | Cerbos as the PDP; see [With Cerbos as the PDP](#with-cerbos-as-the-pdp) |
 | `CERBOS_PORT=3692 PDP=cerbos spring-boot-mvc/run.sh` | Cerbos on another port than `3592` |
+| `JAEGER=1 spring-boot-mvc/run.sh` | the spans of the application and of Keycloak in Jaeger; see [Traces in Jaeger](#traces-in-jaeger) |
 | `MANAGEMENT_SERVER_PORT=9181 spring-boot-mvc/run.sh` | Actuator on another port than `9081`, for example when it is taken |
 
 `documents-cli` is a public client with the password grant, which the realm has for this example
@@ -303,7 +304,7 @@ exchange with the PDP under that. It sends the exchange's trace context to the P
 `traceparent` header, so a PDP that records traces, such as Keycloak with tracing enabled, adds
 its own spans under the exchange. No code is needed.
 
-No tracing backend runs here.
+By default, no tracing backend runs here.
 [`DocumentsApplication`](src/main/java/io/github/authzenenforcer/examples/springbootmvc/DocumentsApplication.java)
 defines a `LoggingSpanExporter` bean, so every span is written to `app.log` when it ends:
 
@@ -330,6 +331,32 @@ part of a trace would, and prints that request's spans. It checks that the call 
 the caller's trace, and that each of the 18 calls to the PDP the check causes, the handlers' own
 included, has the span of its request as its parent instead of starting a trace of its own.
 
+### Traces in Jaeger
+
+`JAEGER=1` starts Jaeger next to Keycloak, with tracing on in Keycloak, and sends the application's
+spans to Jaeger as well as to the log; see the [main README](../README.md#traces-in-jaeger):
+
+```bash
+JAEGER=1 spring-boot-mvc/run.sh          # then open http://127.0.0.1:16686 and choose the service spring-boot-mvc
+JAEGER=1 spring-boot-mvc/run.sh check    # the decision check, and the traces in Jaeger
+```
+
+Every exchange with the PDP then has Keycloak's span under it, in the trace of the request. After
+its own sections, the check runs [`jaeger/check-traces.sh`](../jaeger/check-traces.sh), which
+exits with status 1 unless each of the 18 exchanges of the run has one; CI runs it:
+
+```text
+Traces in Jaeger (http://127.0.0.1:16686)
+  trace b43d64a3c28b23fa3f9bf3aba6bae669
+  spring-boot-mvc: http delete /documents/{id} (SERVER)
+     └─ spring-boot-mvc: authzen evaluation (INTERNAL)
+        └─ spring-boot-mvc: POST (CLIENT)
+           └─ keycloak: POST /realms/{realm}/{extension}/access/v1/evaluation (SERVER)
+  18 of 18 exchanges with the PDP have the span of Keycloak under them
+```
+
+`JAEGER=1` needs Keycloak as the PDP, whose spans it shows; it works with `DPOP=1` as well.
+
 ## Configuration
 
 [`application.yaml`](src/main/resources/application.yaml) has defaults that fit the containers of
@@ -353,6 +380,8 @@ environment variables, such as `EXAMPLE_REALM_URL`.
 | `management.server.port` | `9081` | Actuator, on `127.0.0.1` only |
 | `management.health.authzen.enabled` | `true` | The `authzen` health indicator, off by default in the starter |
 | `management.tracing.sampling.probability` | `1.0` | Every request is traced; Spring Boot's default is `0.1` |
+| `spring.application.name` | `spring-boot-mvc` | The service of the spans in a tracing backend |
+| `management.opentelemetry.tracing.export.otlp.endpoint` | not set; Jaeger's receiver with `JAEGER=1` | Sends the spans to a tracing backend as well |
 | `example.user-client-id` | `documents-cli` | The client the decision check gets user tokens from; the password comes from `EXAMPLE_USER_PASSWORD` |
 | `example.pdp-decides-new-documents` | `false`; `true` with `cerbos` | What the decision check expects of documents the realm does not know |
 

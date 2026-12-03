@@ -6,7 +6,7 @@
 #                                      calls; all keep running
 #   spring-boot-cerbos/run.sh check    run the reports check of the application, then stop it;
 #                                      exits with 1 if a status or a list differs from the expected one
-#   spring-boot-cerbos/run.sh stop     stop the application, Keycloak and Cerbos
+#   spring-boot-cerbos/run.sh stop     stop the application, Keycloak, Cerbos and Jaeger
 #
 # The secrets of the realm are kept in .env in the repository root, which Git ignores and Docker
 # Compose reads by itself. The first run creates it, from DOCUMENT_PORTAL_CLIENT_SECRET and
@@ -68,9 +68,10 @@ start_containers() {
     running=$(docker compose exec -T keycloak printenv DOCUMENT_PORTAL_CLIENT_SECRET 2>/dev/null || true)
     if [ -n "$running" ] && [ "$running" != "$DOCUMENT_PORTAL_CLIENT_SECRET" ]; then
         echo "Keycloak runs with other secrets than $ENV_FILE; starting a fresh one"
-        docker compose --profile cerbos down
+        docker compose --profile cerbos --profile jaeger down
     fi
-    docker compose --profile cerbos up --wait
+    # This example sends no spans; a value in the shell must not point Keycloak at a missing Jaeger
+    KEYCLOAK_TRACING=false docker compose --profile cerbos up --wait
 }
 
 start_app() {
@@ -167,7 +168,7 @@ case "${1:-start}" in
     stop)
         load_env
         stop_app
-        docker compose --profile cerbos down
+        docker compose --profile cerbos --profile jaeger down
         ;;
     *)
         echo "Usage: $0 [start|check|stop]" >&2
