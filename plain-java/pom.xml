@@ -106,6 +106,10 @@
                 <version>${exec-maven-plugin.version}</version>
                 <configuration>
                     <mainClass>io.github.authzenenforcer.examples.plainjava.PlainJavaExample</mainClass>
+                    <!-- The JDK's CompletableFuture delay thread, which runs the client's timeouts, is a
+                         daemon thread that never ends; waiting for it would hold up the end of the run by
+                         15 seconds. The example has nothing left to do on daemon threads once main returns -->
+                    <cleanupDaemonThreads>false</cleanupDaemonThreads>
                     <systemProperties>
                         <systemProperty>
                             <key>pdp.url</key>
