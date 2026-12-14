@@ -10,9 +10,9 @@ it lists reports with a query plan of Cerbos, an API of Cerbos's own that AuthZE
 The decisions about single reports still go through AuthZEN, with the starter
 `authzen-enforcer-spring-boot-starter`.
 
-> The starter is a preview, available since authzen-enforcer 0.2.0. This example uses 0.6.1, which
-> it needs: it runs without Spring Security's OAuth 2.0 client, because Cerbos does not
-> authenticate the PEP.
+> The starter is a preview, available since authzen-enforcer 0.2.0. This example uses 0.6.2. It
+> needs 0.6.1 or later to run without Spring Security's OAuth 2.0 client, which it leaves out because
+> Cerbos does not authenticate the PEP.
 
 ## What it shows
 
