@@ -14,13 +14,21 @@ permissions:
   contents: read
 
 # Maven Central sometimes answers 429 or a short-lived 404 for a file it has. .mvn/maven.config
-# makes Maven retry 429 and 503, and Maven runs through mvn-retry.sh, which tries again when a
-# download failed: with -U after a 404, and after a longer wait when the 429s did not stop
+# makes Maven retry a request that got a 429 or 503 three times, 10, 20 and 30 seconds apart (a
+# longer wait that Central asks for with Retry-After is cut to a minute), and Maven runs through
+# mvn-retry.sh, which tries again when a download failed: with -U after a 404, and after a longer
+# wait when the 429s did not stop.
+#
+# Every job has a time limit, so that a run that keeps getting 429 does not hold a runner for an
+# hour. A normal run takes under a minute for the decisions and 2 to 4 minutes for the examples;
+# the limit of the examples leaves room for three Maven attempts under 429 with the waits of
+# mvn-retry.sh between them (about 20 minutes) and for the later Maven runs of the job.
 
 jobs:
   pdp:
     name: PDP decisions (Keycloak)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Generate the client secret and the users' password
@@ -45,6 +53,7 @@ jobs:
   examples:
     name: Examples (JDK ${{ matrix.java }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
