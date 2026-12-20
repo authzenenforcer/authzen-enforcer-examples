@@ -158,7 +158,7 @@ them with `"decision": false`, not with an error.
 
 AuthZEN support in Keycloak is experimental (`--features=authzen`, since 26.7). Dependabot proposes
 new Keycloak versions for `compose.yaml`, and CI runs the decision check and the examples against
-them. The behaviour below was checked with Keycloak 26.8.2 and affects how the examples are written:
+them. The behaviour below was checked with Keycloak 26.8.3 and affects how the examples are written:
 
 - **The endpoints are below `/realms/{realm}/authzen`.** Use metadata discovery, which finds them;
   the default paths of the specification do not apply.
@@ -276,7 +276,7 @@ spring-boot-mvc   http get /documents/{id}                                SERVER
 
 Keycloak's spans show how long it took to decide and which queries it ran for a decision. They
 carry the client id of the PEP, Keycloak's session ids and the address of the caller; the
-queries are recorded with placeholders, without their values. Keycloak 26.8.2 also traces its
+queries are recorded with placeholders, without their values. Keycloak 26.8.3 also traces its
 transaction commits.
 
 The decision checks look at the traces too: with `JAEGER=1`, `run.sh check` and the CI run
