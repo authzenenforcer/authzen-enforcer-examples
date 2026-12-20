@@ -28,7 +28,7 @@
 # and its OTLP/HTTP receiver (default 127.0.0.1:4318) are published.
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.3
     command: ["start-dev", "--features=authzen", "--import-realm", "--health-enabled=true"]
     environment:
       DOCUMENT_PORTAL_CLIENT_SECRET: ${DOCUMENT_PORTAL_CLIENT_SECRET:?set DOCUMENT_PORTAL_CLIENT_SECRET}
