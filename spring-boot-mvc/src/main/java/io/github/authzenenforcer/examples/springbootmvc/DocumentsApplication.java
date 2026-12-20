@@ -10,6 +10,7 @@ import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.config.Customizer;
@@ -119,13 +120,17 @@ public class DocumentsApplication {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(2));
         requestFactory.setReadTimeout(Duration.ofSeconds(5));
+        OAuth2ErrorResponseErrorHandler errorHandler = new OAuth2ErrorResponseErrorHandler();
         RestClient restClient = RestClient.builder()
                 .requestFactory(requestFactory)
                 .configureMessageConverters(converters -> {
                     converters.addCustomConverter(new FormHttpMessageConverter());
                     converters.addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter());
                 })
-                .defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
+                // Spring Security's handler of token error responses, on the error statuses that its
+                // hasError matches; Spring Framework 7.1 deprecates the variant that takes it directly
+                .defaultStatusHandler(HttpStatusCode::isError, (request, response) ->
+                        errorHandler.handleError(request.getURI(), request.getMethod(), response))
                 .build();
         RestClientClientCredentialsTokenResponseClient client = new RestClientClientCredentialsTokenResponseClient();
         client.setRestClient(restClient);
