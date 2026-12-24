@@ -64,6 +64,11 @@ Several decisions in one call: Access Evaluations
   permit_on_first_permit: may dave read any of three documents? (2 of 3 answered)
   permit dave reads at least one
 
+A permission check: the Enforcer
+  permit bob may read and update the handbook
+  deny   bob may read, delete and update the handbook
+         decided by: delete, DENIED
+
 A client as the subject
   permit the portal reads the handbook for its search index
   deny   the portal updates the handbook
@@ -78,7 +83,7 @@ Tracing
      └─ POST                 CLIENT    http.response.status_code=200
   traceparent sent to the PDP: 00-c92a1135bb800a0b44b1ef3195bc2a58-32028edbabf98dc0-03
   permit the call to the PDP joined the trace of the application
-  20 call spans and 20 exchange spans recorded for the portal client
+  22 call spans and 22 exchange spans recorded for the portal client
 
 Fail-closed: no decision means deny
   deny   alice reads the handbook, but the PDP rejects the PEP's token
@@ -94,7 +99,7 @@ Fail-closed: no decision means deny
 
 Metrics
   17   authzen.client.attempts client=portal exception=none next=none operation=evaluation status=200
-  3    authzen.client.attempts client=portal exception=none next=none operation=evaluations status=200
+  5    authzen.client.attempts client=portal exception=none next=none operation=evaluations status=200
   1    authzen.client.attempts client=portal exception=none next=none operation=metadata status=200
   3    authzen.client.attempts client=unreachable exception=ConnectException next=none operation=metadata status=none
   1    authzen.client.attempts client=wrong-token exception=none next=none operation=evaluation status=401
@@ -109,7 +114,7 @@ Metrics
   1    authzen.client.breaker.transitions breaker=metadata_discovery client=unreachable from=closed to=open
   7    authzen.client.calls client=portal exception=none operation=evaluation outcome=deny
   10   authzen.client.calls client=portal exception=none operation=evaluation outcome=permit
-  3    authzen.client.calls client=portal exception=none operation=evaluations outcome=completed
+  5    authzen.client.calls client=portal exception=none operation=evaluations outcome=completed
   4    authzen.client.calls client=unreachable exception=PdpCommunicationException operation=evaluation outcome=failed
   1    authzen.client.calls client=wrong-token exception=PdpAuthenticationException operation=evaluation outcome=failed
   0    authzen.client.listener.dropped client=portal
@@ -136,6 +141,7 @@ goes through these steps in order:
 | Attributes of the environment | `context`: the salary report needs `"mfa": true`. |
 | The document collection | `list` and `create` on `{"type": "collection", "id": "document"}`. |
 | Several decisions in one call | Access Evaluations with `execute_all`, `deny_on_first_deny` and `permit_on_first_permit`, and the PDP's reason for a deny. |
+| A permission check | `Enforcer.enforce(PermissionRequest)`, available since authzen-enforcer 0.7.0: the subject comes from the claims, and several actions are one Access Evaluations request with `deny_on_first_deny`, permitted only when every action is. The result names the evaluation that decided. |
 | A client as the subject | `{"type": "client", "id": "document-portal"}`: the portal asks for itself. |
 | Asynchronous calls | `evaluateAsync`, with a failure turned into a deny. |
 | Tracing | The spans of `authzen-enforcer-opentelemetry`: a call inside a span of the application joins its trace, and the `traceparent` header sent to the PDP carries that trace. |
