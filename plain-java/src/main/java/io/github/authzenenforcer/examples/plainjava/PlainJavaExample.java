@@ -5,6 +5,9 @@ import io.github.authzenenforcer.core.PdpAuthenticationException;
 import io.github.authzenenforcer.core.PdpCommunicationException;
 import io.github.authzenenforcer.core.auth.CredentialProvider;
 import io.github.authzenenforcer.core.client.AuthZenClient;
+import io.github.authzenenforcer.core.enforce.EnforcementResult;
+import io.github.authzenenforcer.core.enforce.Enforcer;
+import io.github.authzenenforcer.core.enforce.PermissionRequest;
 import io.github.authzenenforcer.core.event.AttemptCompleted;
 import io.github.authzenenforcer.core.model.Action;
 import io.github.authzenenforcer.core.model.Context;
@@ -73,7 +76,7 @@ public final class PlainJavaExample {
 
     // The calls of the portal client: 16 single decisions, 3 batches and the one under the
     // application's span in the tracing section
-    private static final int PORTAL_CALLS = 20;
+    private static final int PORTAL_CALLS = 22;
     private static final AttributeKey<String> REQUEST_ID = AttributeKey.stringKey("authzen.request_id");
     private static final AttributeKey<String> OUTCOME = AttributeKey.stringKey("authzen.outcome");
     private static final AttributeKey<Long> STATUS_CODE = AttributeKey.longKey("http.response.status_code");
@@ -158,6 +161,7 @@ public final class PlainJavaExample {
         example.context();
         example.collection();
         example.batch();
+        example.permissionCheck();
         example.clientSubject(clientId);
         example.asynchronous();
         example.tracing();
@@ -272,6 +276,36 @@ public final class PlainJavaExample {
         System.out.printf("  permit_on_first_permit: may dave read any of three documents? (%d of %d answered)%n",
                 any.getEvaluations().size(), any.getRequested());
         report("dave reads at least one", true, any.anyPermitted());
+    }
+
+    private void permissionCheck() {
+        section("A permission check: the Enforcer");
+        // Frameworks that check named permissions rather than routes name the resource and the
+        // actions. The subject comes from the claims of the caller's verified token: the default
+        // resolver takes "sub" as the id of a user. Every action must be permitted, and several
+        // actions are one Access Evaluations request with deny_on_first_deny.
+        Enforcer enforcer = Enforcer.builder(client).build();
+
+        EnforcementResult edit = enforcer.enforce(PermissionRequest.builder()
+                .claims(Map.of("sub", "bob"))
+                .resource(HANDBOOK)
+                .actions(List.of("read", "update"))
+                .build());
+        report("bob may read and update the handbook", true, edit.isAllowed());
+
+        EnforcementResult manage = enforcer.enforce(PermissionRequest.builder()
+                .claims(Map.of("sub", "bob"))
+                .resource(HANDBOOK)
+                .actions(List.of("read", "delete", "update"))
+                .build());
+        report("bob may read, delete and update the handbook", false, manage.isAllowed());
+        // The result reports the evaluation that decided: the first deny
+        String deciding = manage.getRequest().map(r -> r.getAction().getName()).orElse("none");
+        System.out.printf("         decided by: %s, %s%n", deciding, manage.getOutcome());
+        if (!"delete".equals(deciding)) {
+            System.out.println("  <-- expected the deny of delete to decide");
+            unexpected++;
+        }
     }
 
     private void clientSubject(String clientId) {
@@ -421,7 +455,7 @@ public final class PlainJavaExample {
                 "client", "portal", "operation", "evaluation", "outcome", "permit");
         expectCount(missing, 7, MicrometerPepListener.CALLS,
                 "client", "portal", "operation", "evaluation", "outcome", "deny");
-        expectCount(missing, 3, MicrometerPepListener.CALLS,
+        expectCount(missing, 5, MicrometerPepListener.CALLS,
                 "client", "portal", "operation", "evaluations", "outcome", "completed");
         expectCount(missing, 1, MicrometerPepListener.CALLS,
                 "client", "wrong-token", "operation", "evaluation", "outcome", "failed");
