@@ -5,9 +5,14 @@ import io.github.authzenenforcer.core.PdpAuthenticationException;
 import io.github.authzenenforcer.core.PdpCommunicationException;
 import io.github.authzenenforcer.core.auth.CredentialProvider;
 import io.github.authzenenforcer.core.client.AuthZenClient;
+import io.github.authzenenforcer.core.enforce.ActionMapper;
 import io.github.authzenenforcer.core.enforce.EnforcementResult;
 import io.github.authzenenforcer.core.enforce.Enforcer;
 import io.github.authzenenforcer.core.enforce.PermissionRequest;
+import io.github.authzenenforcer.core.enforce.PermissionSpec;
+import io.github.authzenenforcer.core.enforce.RequestInferrer;
+import io.github.authzenenforcer.core.enforce.ResourceInferrer;
+import io.github.authzenenforcer.core.enforce.RoutePreview;
 import io.github.authzenenforcer.core.event.AttemptCompleted;
 import io.github.authzenenforcer.core.model.Action;
 import io.github.authzenenforcer.core.model.Context;
@@ -162,6 +167,7 @@ public final class PlainJavaExample {
         example.collection();
         example.batch();
         example.permissionCheck();
+        example.routePreview();
         example.clientSubject(clientId);
         example.asynchronous();
         example.tracing();
@@ -304,6 +310,48 @@ public final class PlainJavaExample {
         System.out.printf("         decided by: %s, %s%n", deciding, manage.getOutcome());
         if (!"delete".equals(deciding)) {
             System.out.println("  <-- expected the deny of delete to decide");
+            unexpected++;
+        }
+    }
+
+    private void routePreview() {
+        section("What a route is inferred to: the preview");
+        // A framework integration enforces routes: it infers the action from the HTTP method and
+        // the resource from the route pattern. The preview tells, before any request arrives and
+        // without asking the PDP, what each route is inferred to, with path variables as
+        // placeholders. The type of the resource is named "document", as in the policies.
+        RequestInferrer inferrer = RequestInferrer.builder()
+                .resourceInferrer(ResourceInferrer.builder().typeName("documents", "document").build())
+                // An application that exempts HEAD; the preview shows what that does
+                .actionMapper(ActionMapper.builder().notEnforced("HEAD").build())
+                .build();
+        Enforcer enforcer = Enforcer.builder(client).inferrer(inferrer).build();
+
+        expectPreview(enforcer, "GET", "/documents/{id}", PermissionSpec.none(),
+                "EVALUATE read on document {id}");
+        expectPreview(enforcer, "GET", "/documents", PermissionSpec.none(),
+                "EVALUATE list on collection document");
+        // A static segment after the id may name an action, so a write to it is refused
+        // until the action is explicit
+        expectPreview(enforcer, "POST", "/documents/{id}/archive", PermissionSpec.none(), "REFUSED");
+        expectPreview(enforcer, "POST", "/documents/{id}/archive", PermissionSpec.builder().action("archive").build(),
+                "EVALUATE archive on document {id}");
+        // An exempt method applies to every route: HEAD requests reach the read handlers of
+        // frameworks that serve HEAD with GET, without asking the PDP
+        expectPreview(enforcer, "HEAD", "/documents/{id}", PermissionSpec.none(), "NOT_ENFORCED");
+    }
+
+    private void expectPreview(Enforcer enforcer, String method, String route, PermissionSpec spec,
+            String expected) {
+        RoutePreview preview = enforcer.preview(method, route, spec);
+        String shown = preview.getKind() + preview.getAction().map(action -> " " + action).orElse("")
+                + preview.getResourceType().map(type -> " on " + type + " " + preview.getResourceId().orElse(""))
+                        .orElse("");
+        String explicit = spec.getAction().map(action -> " (action " + action + ")").orElse("");
+        System.out.printf("  %-6s %-26s %s%s%n", method, route, shown, explicit);
+        preview.getReason().ifPresent(reason -> System.out.println("         " + reason));
+        if (!shown.equals(expected)) {
+            System.out.println("  <-- expected " + expected);
             unexpected++;
         }
     }

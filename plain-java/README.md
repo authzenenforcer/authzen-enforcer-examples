@@ -142,6 +142,7 @@ goes through these steps in order:
 | The document collection | `list` and `create` on `{"type": "collection", "id": "document"}`. |
 | Several decisions in one call | Access Evaluations with `execute_all`, `deny_on_first_deny` and `permit_on_first_permit`, and the PDP's reason for a deny. |
 | A permission check | `Enforcer.enforce(PermissionRequest)`, available since authzen-enforcer 0.7.0: the subject comes from the claims, and several actions are one Access Evaluations request with `deny_on_first_deny`, permitted only when every action is. The result names the evaluation that decided. |
+| What a route is inferred to | `Enforcer.preview(method, routePattern, spec)`, available since authzen-enforcer 0.8.0: the action and the resource of a route before any request, with the path variable as a placeholder (`{id}`); a collection; a write to `/documents/{id}/archive`, refused until its action is explicit; and `HEAD`, which an action mapper exempts, let through without asking the PDP. It makes no call to the PDP. |
 | A client as the subject | `{"type": "client", "id": "document-portal"}`: the portal asks for itself. |
 | Asynchronous calls | `evaluateAsync`, with a failure turned into a deny. |
 | Tracing | The spans of `authzen-enforcer-opentelemetry`: a call inside a span of the application joins its trace, and the `traceparent` header sent to the PDP carries that trace. |
