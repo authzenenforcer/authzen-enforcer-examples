@@ -96,6 +96,13 @@ jobs:
       # An application built for Cerbos: decisions on attributes from its table, lists from query plans
       - name: Run the reports check of spring-boot-cerbos
         run: spring-boot-cerbos/run.sh check
+      # Quarkus 4 needs Java 21
+      - name: Run the decision check of quarkus-rest
+        if: matrix.java >= 21
+        run: quarkus-rest/run.sh check
+      - name: Run the decision check of quarkus-rest with Cerbos
+        if: matrix.java >= 21
+        run: PDP=cerbos quarkus-rest/run.sh check
       # The traces in Jaeger: Keycloak restarts with tracing, and every exchange of an example with it
       # must have Keycloak's span under it, joined by the traceparent the PEP sends
       - name: Run plain-java with Jaeger
@@ -108,6 +115,9 @@ jobs:
         run: JAEGER=1 spring-boot-mvc/run.sh check
       - name: Run the decision check of spring-boot-webflux with Jaeger
         run: JAEGER=1 spring-boot-webflux/run.sh check
+      - name: Run the decision check of quarkus-rest with Jaeger
+        if: matrix.java >= 21
+        run: JAEGER=1 quarkus-rest/run.sh check
       - name: Keycloak, Cerbos and Jaeger logs
         if: failure()
         run: docker compose --profile cerbos --profile jaeger logs

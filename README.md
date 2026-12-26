@@ -11,13 +11,13 @@ Java SDK that acts as a **Policy Enforcement Point (PEP)** for the
 ## What is here
 
 Every example is a standalone Maven project. You can copy a single directory and build it on its
-own; it uses the latest release of authzen-enforcer from Maven Central. The `pom.xml` in the
+own; it uses the latest release of authzen-enforcer, or of its Quarkus extension, from Maven Central. The `pom.xml` in the
 repository root only builds all examples at once.
 
 All examples talk to the same Policy Decision Point (PDP): a [Keycloak](https://www.keycloak.org/)
 container with the experimental AuthZEN feature enabled and a realm prepared for these examples.
-The Spring examples can ask [Cerbos](https://www.cerbos.dev/) instead, with the same code and
-another Spring profile, while Keycloak still issues the tokens; see
+The Spring examples and the Quarkus example can ask [Cerbos](https://www.cerbos.dev/) instead, with
+the same code and another profile, while Keycloak still issues the tokens; see
 [Cerbos as an AuthZEN PDP](#cerbos-as-an-authzen-pdp). One example is built for Cerbos and uses
 what only Cerbos offers.
 
@@ -27,16 +27,17 @@ what only Cerbos offers.
 | [`spring-boot-mvc`](spring-boot-mvc) | `@CheckPermission` in Spring MVC with Spring Security: inferred actions and resources, explicit values, context from claims, a batch with `deny_on_first_deny`, DPoP-bound PEP tokens, metrics and health with Actuator, traces with OpenTelemetry | Available |
 | [`spring-boot-webflux`](spring-boot-webflux) | The same application on Spring WebFlux: reactive enforcement, the reactive OAuth 2.0 client with DPoP-bound tokens, batches with `ReactiveAuthZenClient`, traces in the request's trace | Available |
 | [`spring-boot-cerbos`](spring-boot-cerbos) | An application built for Cerbos: policies on attributes of the resource, loaded from the application's table with a `ResourcePropertyLoader`, and lists filtered with Cerbos's query plans, which are not part of AuthZEN | Available |
+| [`quarkus-rest`](quarkus-rest) | A Quarkus REST application with the extension `quarkus-authzen-enforcer`: `@AuthorizationPolicy` with inferred and explicit values, `@PermissionsAllowed` answered by the PDP, resource properties from the application's store, metrics, health, traces and the Dev UI | Available |
 
 Every example except spring-boot-cerbos records its calls to the PDP as OpenTelemetry spans in the
-trace of the application, and sends that trace to the PDP in the `traceparent` header. With
+trace of the application, and sends that trace to the PDP in the `traceparent` header; quarkus-rest
+does so with `JAEGER=1` only. With
 [Jaeger](#traces-in-jaeger), one trace shows a request, its calls to the PDP and what Keycloak did
-for each of them. A Quarkus
-example will follow when that integration is released.
+for each of them.
 
 ## Requirements
 
-- Java 17 or later
+- Java 17 or later; Java 21 or later for quarkus-rest
 - Maven 3.9 or later
 - Docker with Docker Compose
 - `curl` and `jq` for the decision check script
@@ -86,10 +87,10 @@ With the PDP running and `DOCUMENT_PORTAL_CLIENT_SECRET` set in the same shell:
 mvn -q -f plain-java compile exec:java
 ```
 
-The Spring examples are applications that keep running; their scripts start the PDP as well and
+The Spring and Quarkus examples are applications that keep running; their scripts start the PDP as well and
 keep the secrets in `.env`, see [spring-boot-mvc](spring-boot-mvc/README.md),
-[spring-boot-webflux](spring-boot-webflux/README.md) and
-[spring-boot-cerbos](spring-boot-cerbos/README.md):
+[spring-boot-webflux](spring-boot-webflux/README.md),
+[spring-boot-cerbos](spring-boot-cerbos/README.md) and [quarkus-rest](quarkus-rest/README.md):
 
 ```bash
 spring-boot-mvc/run.sh               # on port 8081
@@ -98,12 +99,13 @@ PDP=cerbos spring-boot-mvc/run.sh    # with Cerbos as the PDP
 DPOP=1 spring-boot-mvc/run.sh        # with DPoP-bound tokens for the PEP
 JAEGER=1 spring-boot-mvc/run.sh      # with the traces in Jaeger
 spring-boot-cerbos/run.sh            # on port 8083, with Cerbos
+quarkus-rest/run.sh                  # on port 8084
 ```
 
 Each example compares the decisions it gets with the expected ones and exits with
 status 1 if any differ. The PDP URL and the other settings have defaults that fit this Keycloak;
 `-D` on the command line overrides them, as each example's README describes. `mvn verify` in the
-repository root builds all examples.
+repository root builds all examples, on Java 17 without quarkus-rest.
 
 ## The scenario
 
@@ -113,10 +115,11 @@ PDP whether a user may perform an action on a document. The realm `authzen-examp
 
 **The PEP.** The confidential client `document-portal`. It obtains its access token with the client
 credentials grant and calls the AuthZEN endpoints with it: in `plain-java` with a small token client
-of its own, in the Spring Boot examples with Spring Security's OAuth 2.0 client.
+of its own, in the Spring Boot examples with Spring Security's OAuth 2.0 client, and in quarkus-rest
+with the Quarkus OIDC client.
 
 **The users' client.** The public client `documents-cli` signs the users in with the password grant,
-for the decision checks of the Spring Boot examples only. Its access tokens carry the audience
+for the decision checks of the Spring Boot and Quarkus examples only. Its access tokens carry the audience
 `documents-api`, which the examples' APIs require. All users share the password in
 `EXAMPLE_USER_PASSWORD`.
 
@@ -193,7 +196,9 @@ them. The behaviour below was checked with Keycloak 26.8.3 and affects how the e
 
 [Cerbos](https://www.cerbos.dev/) decides with policies that grant actions on a kind of resource to
 roles. The Spring examples use it with the Spring profile `cerbos`
-([`application-cerbos.yaml`](spring-boot-mvc/src/main/resources/application-cerbos.yaml)) and
+([`application-cerbos.yaml`](spring-boot-mvc/src/main/resources/application-cerbos.yaml)),
+quarkus-rest with the Quarkus profile `cerbos`
+([`application-cerbos.properties`](quarkus-rest/src/main/resources/application-cerbos.properties)), and
 the policies in [`cerbos/`](cerbos). `PDP=cerbos` makes their `run.sh` start it next to Keycloak,
 which still issues the callers' tokens; on its own:
 
@@ -236,7 +241,8 @@ configuration and affects how the profile is written:
 
 ## Traces in Jaeger
 
-The examples write their spans to the log or keep them in memory, so no tracing backend is needed.
+The examples write their spans to the log, keep them in memory or, in quarkus-rest, record none by
+default, so no tracing backend is needed.
 To look at whole traces, start [Jaeger](https://www.jaegertracing.io/) with the profile `jaeger`
 and let Keycloak send its own spans to it:
 
@@ -244,17 +250,17 @@ and let Keycloak send its own spans to it:
 KEYCLOAK_TRACING=true docker compose --profile jaeger up --wait
 ```
 
-`JAEGER=1` in the `run.sh` of spring-boot-mvc and spring-boot-webflux does this, and points the
-application at Jaeger with `management.opentelemetry.tracing.export.otlp.endpoint`; plain-java
-takes `-Dotlp.endpoint`:
+`JAEGER=1` in the `run.sh` of spring-boot-mvc, spring-boot-webflux and quarkus-rest does this, and
+points the application at Jaeger, with `management.opentelemetry.tracing.export.otlp.endpoint` in Spring
+Boot and `quarkus.otel.exporter.otlp.endpoint` in Quarkus; plain-java takes `-Dotlp.endpoint`:
 
 ```bash
 JAEGER=1 spring-boot-mvc/run.sh
 mvn -q -f plain-java compile exec:java -Dotlp.endpoint=http://127.0.0.1:4318/v1/traces
 ```
 
-Without them, Keycloak runs without tracing and the applications keep their log or in-memory
-export. Jaeger publishes its UI on `http://127.0.0.1:16686` and its OTLP/HTTP receiver on
+Without them, Keycloak runs without tracing, the Spring examples and plain-java keep their log or
+in-memory export, and quarkus-rest records no spans. Jaeger publishes its UI on `http://127.0.0.1:16686` and its OTLP/HTTP receiver on
 `http://127.0.0.1:4318`; `JAEGER_ADDRESS`, `JAEGER_UI_PORT` and `JAEGER_OTLP_PORT` change them.
 Keycloak sends its spans to Jaeger inside the Compose network. Jaeger keeps the traces in memory
 until the container stops, and neither the UI nor the receiver authenticates, so both are

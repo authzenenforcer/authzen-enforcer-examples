@@ -11,7 +11,7 @@
 # KEYCLOAK_ADDRESS and KEYCLOAK_PORT set where Keycloak is published (default 127.0.0.1:8080). The
 # images stay literals so that Dependabot can update them.
 #
-# Cerbos is a second PDP for the Spring examples, off by default. It starts with the profile cerbos,
+# Cerbos is a second PDP for the Spring and Quarkus examples, off by default. It starts with the profile cerbos,
 # next to Keycloak, which still issues the tokens:
 #
 #   docker compose --profile cerbos up --wait
