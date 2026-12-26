@@ -20,6 +20,19 @@
         <module>spring-boot-cerbos</module>
     </modules>
 
+    <profiles>
+        <!-- Quarkus 4 needs Java 21, the other examples Java 17 -->
+        <profile>
+            <id>quarkus</id>
+            <activation>
+                <jdk>[21,)</jdk>
+            </activation>
+            <modules>
+                <module>quarkus-rest</module>
+            </modules>
+        </profile>
+    </profiles>
+
     <properties>
         <!-- Code analysis. The examples do not inherit from this pom, so the scanner is called by its
              full name:
