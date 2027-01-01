@@ -138,12 +138,12 @@ public class ReactiveDocumentController {
     /**
      * Downloads a document. Inferred, {@code GET /documents/{id}/download} would be listing a nested
      * collection: {@code list} on {@code {"type": "collection", "id": "download"}}, with the document
-     * as its parent. The values given here win over inference: the action is {@code read} and the
-     * resource is the document itself, so the realm's {@code read} rule applies. An explicit action
-     * alone would not do: for a {@code GET} it changes the action, not the resource. The class
-     * annotation still applies; this one adds to it.
+     * as its parent. The entry for this route under {@code authzen.enforcer.routes} in
+     * {@code application.yaml} wins over inference: the action is {@code read} and the resource is the
+     * document itself, so the realm's {@code read} rule applies. An explicit action alone would not do:
+     * for a {@code GET} it changes the action, not the resource. The entry only gives values; the
+     * handler is enforced because of the annotation of the class.
      */
-    @CheckPermission(action = "read", resourceType = "document", resourceId = "#id")
     @GetMapping("/{id}/download")
     public Mono<String> downloadDocument(@PathVariable String id) {
         return readDocument(id);

@@ -35,6 +35,16 @@ authzen:
     resource:
       # /documents/{id} becomes {"type": "document", ...}, the type the policies decide about
       singularize: true
+    routes:
+      # Inferred, this route would be listing a nested collection; it reads the document instead. The
+      # pattern is the one the handler declares, with the prefix of its class. "{id}" is the value of
+      # the path variable, in quotes because YAML reads braces as a map. The application does not start
+      # if an entry applies to no enforced route, for example after the handler's path has changed
+      - pattern: /documents/{id}/download
+        methods: GET
+        action: read
+        resource-type: document
+        resource-id: "{id}"
 
 management:
   server:
