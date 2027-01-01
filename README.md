@@ -25,7 +25,7 @@ what only Cerbos offers.
 |---|---|---|
 | [`plain-java`](plain-java) | Metadata discovery, single and batch evaluations, a credential provider, fail-closed decisions, the circuit breaker, metrics with Micrometer, traces with OpenTelemetry | Available |
 | [`spring-boot-mvc`](spring-boot-mvc) | `@CheckPermission` in Spring MVC with Spring Security: inferred actions and resources, explicit values, context from claims, a batch with `deny_on_first_deny`, DPoP-bound PEP tokens, metrics and health with Actuator, traces with OpenTelemetry | Available |
-| [`spring-boot-webflux`](spring-boot-webflux) | The same application on Spring WebFlux: reactive enforcement, the reactive OAuth 2.0 client with DPoP-bound tokens, batches with `ReactiveAuthZenClient`, traces in the request's trace | Available |
+| [`spring-boot-webflux`](spring-boot-webflux) | The same application on Spring WebFlux: reactive enforcement, the reactive OAuth 2.0 client with DPoP-bound tokens, explicit values of a route in the configuration, batches with `ReactiveAuthZenClient`, traces in the request's trace | Available |
 | [`spring-boot-cerbos`](spring-boot-cerbos) | An application built for Cerbos: policies on attributes of the resource, loaded from the application's table with a `ResourcePropertyLoader`, and lists filtered with Cerbos's query plans, which are not part of AuthZEN | Available |
 | [`quarkus-rest`](quarkus-rest) | A Quarkus REST application with the extension `quarkus-authzen-enforcer`: `@AuthorizationPolicy` with inferred and explicit values, `@PermissionsAllowed` answered by the PDP, resource properties from the application's store, metrics, health, traces and the Dev UI | Available |
 

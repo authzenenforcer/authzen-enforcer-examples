@@ -5,9 +5,9 @@ authzen-enforcer in a Spring Boot 4 application with Spring WebFlux and Spring S
 `@CheckPermission` and answers with `401` or `403` when it may not run.
 
 Spring Boot offers two web stacks: Spring MVC on servlets and the reactive Spring WebFlux, used
-here. This example mirrors [spring-boot-mvc](../spring-boot-mvc): the same endpoints, annotations,
-settings and decision check, with the same results. What differs is listed under
-[Reactive](#reactive).
+here. This example mirrors [spring-boot-mvc](../spring-boot-mvc): the same endpoints, settings and
+decision check, with the same results. What differs is listed under [Reactive](#reactive), and the
+explicit values of the download are in the configuration instead of the annotation.
 
 > The starter is a preview, available since authzen-enforcer 0.2.0. This example uses 0.9.0.
 
@@ -22,8 +22,12 @@ settings and decision check, with the same results. What differs is listed under
   `{"type": "document", "id": "handbook"}`, `GET /documents` becomes `list` on
   `{"type": "collection", "id": "document"}`, and the subject is the caller of the access token.
 - **Explicit values win over inference.** `GET /documents/{id}/download` would be inferred as listing
-  a nested collection; `@CheckPermission(action = "read", resourceType = "document", resourceId = "#id")`
-  on that handler makes it a `read` of the document instead.
+  a nested collection; the entry for that route under `authzen.enforcer.routes` in
+  [`application.yaml`](src/main/resources/application.yaml) makes it a `read` of the document
+  instead. [spring-boot-mvc](../spring-boot-mvc) gives the same values in the annotation of the
+  handler. In the configuration, they can change without touching the code, and also reach
+  handlers you cannot annotate. The application does not start if the entry matches no enforced
+  route.
 - **Context from claims.** Reading a document sends `context.mfa`, derived from the `acr` claim
   with an expression. Expressions can read path variables, a few values of the request and the
   caller's claims, never the caller's token.
