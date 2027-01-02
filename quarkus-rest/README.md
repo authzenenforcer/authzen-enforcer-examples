@@ -4,7 +4,7 @@ The document portal of the other examples as a Quarkus 4 application with Quarku
 [`quarkus-authzen-enforcer`](https://github.com/quarkiverse/quarkus-authzen-enforcer) asks the PDP
 before a resource method runs, through the annotations of Quarkus Security.
 
-> The extension is experimental. This example uses 0.1.0, which brings authzen-enforcer 0.8.0. It
+> The extension is experimental. This example uses 0.2.0, which brings authzen-enforcer 0.9.0. It
 > needs Java 21, so the root `pom.xml` builds this example on Java 21 and later only.
 
 ## What it shows
